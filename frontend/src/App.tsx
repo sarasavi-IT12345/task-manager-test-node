@@ -2,14 +2,15 @@ import { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import TaskInput from './components/TaskInput';
 import TaskList from './components/TaskList';
-import { fetchTasks, createTask, toggleTask, deleteTask } from './api/tasks';
+import { fetchTasks, createTask, deleteTask } from './api/tasks';
 import type { Task } from './types/task';
 
-type Filter = 'all' | 'active' | 'completed';
+function getErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error ? err.message : fallback;
+}
 
 function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [filter, setFilter] = useState<Filter>('all');
   const [isLoading, setIsLoading] = useState(false);
   const [isInitialising, setIsInitialising] = useState(true);
   const [globalError, setGlobalError] = useState('');
@@ -29,32 +30,21 @@ function App() {
       const task = await createTask({ title });
       setTasks((prev) => [task, ...prev]);
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Failed to add task.');
+      setGlobalError(getErrorMessage(err, 'Failed to add task.'));
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const handleToggle = useCallback(async (id: string) => {
-    try {
-      const updated = await toggleTask(id);
-      setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Failed to update task.');
-    }
-  }, []);
-
   const handleDelete = useCallback(async (id: string) => {
+    setGlobalError('');
     try {
       await deleteTask(id);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
+      setTasks((prev) => prev.filter((task) => task.id !== id));
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : 'Failed to delete task.');
+      setGlobalError(getErrorMessage(err, 'Failed to delete task.'));
     }
   }, []);
-
-  const activeCount = tasks.filter((t) => !t.completed).length;
-  const completedCount = tasks.filter((t) => t.completed).length;
 
   return (
     <div className="app-shell">
@@ -73,8 +63,6 @@ function App() {
         </div>
         <div className="stats-row">
           <span className="stat-badge stat-total">{tasks.length} Total</span>
-          <span className="stat-badge stat-active">{activeCount} Active</span>
-          <span className="stat-badge stat-done">{completedCount} Done</span>
         </div>
       </header>
 
@@ -96,20 +84,6 @@ function App() {
         )}
 
         <section className="card list-card" aria-label="Task list">
-          <div className="filter-row" role="tablist" aria-label="Filter tasks">
-            {(['all', 'active', 'completed'] as Filter[]).map((f) => (
-              <button
-                key={f}
-                role="tab"
-                aria-selected={filter === f}
-                className={`filter-btn${filter === f ? ' active' : ''}`}
-                onClick={() => setFilter(f)}
-              >
-                {f.charAt(0).toUpperCase() + f.slice(1)}
-              </button>
-            ))}
-          </div>
-
           {isInitialising ? (
             <div className="loading-state" role="status" aria-label="Loading tasks">
               <span className="spinner" aria-hidden="true" />
@@ -118,8 +92,6 @@ function App() {
           ) : (
             <TaskList
               tasks={tasks}
-              filter={filter}
-              onToggle={handleToggle}
               onDelete={handleDelete}
             />
           )}

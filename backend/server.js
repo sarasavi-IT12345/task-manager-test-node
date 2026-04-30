@@ -6,22 +6,24 @@ const { v4: uuidv4 } = require('uuid');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const MAX_TASK_TITLE_LENGTH = 200;
+const DEV_ORIGIN_REGEX = /^http:\/\/localhost:\d+$/;
 
 // In-memory task store
-/** @type {Array<{id: string, title: string, completed: boolean, createdAt: string}>} */
-let tasks = [];
+/** @type {Array<{id: string, title: string, createdAt: string}>} */
+const tasks = [];
 
 // Middleware
 app.use(express.json());
 app.use(
   cors({
-    origin: 'http://localhost:5173',
-    methods: ['GET', 'POST', 'DELETE', 'PATCH'],
+    origin: [DEV_ORIGIN_REGEX],
+    methods: ['GET', 'POST', 'DELETE'],
     allowedHeaders: ['Content-Type'],
   })
 );
 
-// Input sanitisation helper — strips HTML to prevent stored XSS
+// Input sanitisation — strips HTML to prevent stored XSS
 function sanitiseTitle(raw) {
   return String(raw)
     .replace(/</g, '&lt;')
@@ -29,7 +31,19 @@ function sanitiseTitle(raw) {
     .trim();
 }
 
-// GET /api/tasks — list all tasks (newest first)
+function validateTitle(title) {
+  if (!title || typeof title !== 'string' || title.trim().length === 0) {
+    return 'Task title is required.';
+  }
+
+  if (title.trim().length > MAX_TASK_TITLE_LENGTH) {
+    return `Task title must be ${MAX_TASK_TITLE_LENGTH} characters or fewer.`;
+  }
+
+  return null;
+}
+
+// GET /api/tasks — return all tasks, newest first
 app.get('/api/tasks', (_req, res) => {
   const sorted = [...tasks].sort(
     (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
@@ -37,22 +51,18 @@ app.get('/api/tasks', (_req, res) => {
   res.json(sorted);
 });
 
-// POST /api/tasks — create a task
+// POST /api/tasks — create and return a new task
 app.post('/api/tasks', (req, res) => {
   const { title } = req.body;
+  const validationError = validateTitle(title);
 
-  if (!title || typeof title !== 'string' || title.trim().length === 0) {
-    return res.status(400).json({ error: 'Task title is required.' });
-  }
-
-  if (title.trim().length > 200) {
-    return res.status(400).json({ error: 'Task title must be 200 characters or fewer.' });
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
   }
 
   const task = {
     id: uuidv4(),
     title: sanitiseTitle(title),
-    completed: false,
     createdAt: new Date().toISOString(),
   };
 
@@ -60,24 +70,16 @@ app.post('/api/tasks', (req, res) => {
   res.status(201).json(task);
 });
 
-// PATCH /api/tasks/:id — toggle completion
-app.patch('/api/tasks/:id', (req, res) => {
-  const task = tasks.find((t) => t.id === req.params.id);
-  if (!task) {
-    return res.status(404).json({ error: 'Task not found.' });
-  }
-  task.completed = !task.completed;
-  res.json(task);
-});
-
-// DELETE /api/tasks/:id — remove a task
+// DELETE /api/tasks/:id — remove a task and return JSON response
 app.delete('/api/tasks/:id', (req, res) => {
   const index = tasks.findIndex((t) => t.id === req.params.id);
+
   if (index === -1) {
     return res.status(404).json({ error: 'Task not found.' });
   }
-  tasks.splice(index, 1);
-  res.status(204).send();
+
+  const [removedTask] = tasks.splice(index, 1);
+  return res.json({ message: 'Task deleted successfully.', task: removedTask });
 });
 
 // 404 for unknown routes
